@@ -58,6 +58,11 @@ function exec(inData) {
 
     var jsonData = eFatturaImport.createJsonDocument(xmlData);
 
+    // summary before the DocumentChange dialog; nothing to confirm if no rows
+    eFatturaImport.summary.show();
+    if (!jsonData || jsonData.length <= 0)
+        return "@Cancel";
+
     var documentChange = { "format": "documentChange", "error": "" };
     documentChange["data"] = jsonData;
 
@@ -100,6 +105,7 @@ function EFatturaImport(banDocument) {
     //parametri che l'utente può modificare tramite dialogo
     this.initParam();
     this.settings = new Settings(this.banDocument);
+    this.summary = new ImportSummary("Fatture elettroniche", true);
 }
 
 /*Il metodo createJsonDocument() riprende i dati dal file xml della fattura elettronica
@@ -108,29 +114,45 @@ function EFatturaImport(banDocument) {
 EFatturaImport.prototype.createJsonDocument = function (inData) {
     this.load();
     for (var srcFileName in inData) {
-        //seleziona singolo file xml
-        var xmlFile = Banana.Xml.parse(inData[srcFileName]);
-        if (!xmlFile)
-            continue;
-        var xmlRoot = xmlFile.firstChildElement();
-        if (!xmlRoot)
-            continue;
-
-        var jsonDoc = this.createJsonDocument_Init();
-        //aggiunge/aggiorna i clienti/fornitori nella tabella conti
-        var accountId = this.createJsonDocument_AddAccount(jsonDoc, xmlRoot, srcFileName);
-        if (accountId.length <= 0)
-            continue;
-
-        //aggiunge le fatture nel documento json
-        var totTransactions = this.createJsonDocument_AddTransactions(jsonDoc, xmlRoot, srcFileName, accountId);
-        if (totTransactions <= 0)
-            continue;
-
-        //Banana.console.debug(JSON.stringify(jsonDoc, null, 3));
-        this.jsonDocArray.push(jsonDoc);
+        this.summary.beginFile();
+        var jsonDoc = this.createJsonDocument_File(inData[srcFileName], srcFileName);
+        if (jsonDoc)
+            this.jsonDocArray.push(jsonDoc);
+        this.summary.endFile(srcFileName, jsonDoc !== null, this.banDocument);
     }
     return this.jsonDocArray;
+}
+
+/* Elabora un singolo file xml. Ritorna il documento json, oppure null se il file non produce registrazioni */
+EFatturaImport.prototype.createJsonDocument_File = function (xmlText, srcFileName) {
+    var xmlFile = null;
+    try {
+        xmlFile = Banana.Xml.parse(xmlText);
+    }
+    catch (e) {
+        xmlFile = null;
+    }
+    var xmlRoot = xmlFile ? xmlFile.firstChildElement() : null;
+    if (!xmlRoot) {
+        this.message("XML non valido");
+        return null;
+    }
+
+    var jsonDoc = this.createJsonDocument_Init();
+    //aggiunge/aggiorna i clienti/fornitori nella tabella conti
+    var accountId = this.createJsonDocument_AddAccount(jsonDoc, xmlRoot, srcFileName);
+    if (accountId.length <= 0) {
+        if (!this.summary.hasFileMessages())
+            this.message("dati del cliente o fornitore mancanti, il file non sembra una fattura elettronica");
+        return null;
+    }
+
+    //aggiunge le fatture nel documento json
+    var totTransactions = this.createJsonDocument_AddTransactions(jsonDoc, xmlRoot, srcFileName, accountId);
+    if (totTransactions <= 0)
+        return null;
+
+    return jsonDoc;
 }
 
 
@@ -383,10 +405,11 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
         if (this.existingInvoices[key.toUpperCase()])
             duplicateMsg = "è già registrata nella contabilità";
         else if (this.newInvoices[key.toUpperCase()])
-            duplicateMsg = "è già presente nel file " + this.newInvoices[key.toUpperCase()];
+            duplicateMsg = "è già presente nel file " + this.summary.shortenPath(this.newInvoices[key.toUpperCase()]);
+        var invoiceLabel = "n. " + noFattura + " del " + this.settings.formatDate(dataFattura) +
+            " – " + this.accounts[accountId].Description;
         if (duplicateMsg) {
-            this.message("Fattura " + noFattura + " del " + this.settings.formatDate(dataFattura) +
-                " non importata: " + duplicateMsg + " (" + srcFileName + ").");
+            this.summary.addDuplicate(invoiceLabel + " (" + duplicateMsg + ")");
             // salta solo questa fattura: avanza prima del continue, altrimenti il ciclo non termina
             invoiceNode = invoiceNode.nextSiblingElement('FatturaElettronicaBody');
             continue;
@@ -600,8 +623,10 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
         }
 
         // registra solo le fatture che hanno prodotto righe, così una fattura scartata non risulta importata
-        if (totTransactions > bodyRowsStart)
+        if (totTransactions > bodyRowsStart) {
             this.newInvoices[key.toUpperCase()] = srcFileName;
+            this.summary.addImported(invoiceLabel);
+        }
 
         invoiceNode = invoiceNode.nextSiblingElement('FatturaElettronicaBody');
     }
@@ -952,6 +977,8 @@ EFatturaImport.prototype.addDifferenceRow = function (jsonDoc, rowData, conto, a
 }
 
 EFatturaImport.prototype.message = function (msg) {
+    if (this.summary && this.summary.collect(msg))
+        return;
     if (this.banDocument && this.banDocument.addMessage)
         this.banDocument.addMessage(msg);
 }

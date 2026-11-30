@@ -116,10 +116,10 @@ function exec(inData) {
 
     var jsonData = corrispettiviImport.createJsonDocument(xmlData);
 
-    if (!jsonData || jsonData.length <= 0) {
-        Banana.document.addMessage(
-            "Nessun corrispettivo importato: controllare i messaggi precedenti e le impostazioni dell'estensione.");
-    }
+    // summary before the DocumentChange dialog; nothing to confirm if no rows
+    corrispettiviImport.summary.show();
+    if (!jsonData || jsonData.length <= 0)
+        return "@Cancel";
 
     var documentChange = { "format": "documentChange", "error": "" };
     documentChange["data"] = jsonData;
@@ -151,6 +151,7 @@ function CorrispettiviImport(banDocument) {
     this.descriptionPrefix = "Corrispettivi telematici";
     this.initParam();
     this.settings = new Settings(this.banDocument);
+    this.summary = new ImportSummary("Corrispettivi");
 }
 
 /* Aggiunge una registrazione.
@@ -253,56 +254,64 @@ CorrispettiviImport.prototype.createJsonDocument = function (inData) {
     for (var srcFileName in inData) {
         if (!Object.prototype.hasOwnProperty.call(inData, srcFileName))
             continue;
-        var xmlFile;
-        try {
-            xmlFile = Banana.Xml.parse(inData[srcFileName]);
-        }
-        catch (e) {
-            this.message("XML non valido: " + srcFileName);
-            continue;
-        }
-        if (!xmlFile)
-            continue;
-        var xmlRoot = xmlFile.firstChildElement();
-        if (!xmlRoot)
-            continue;
-        //le trasmissioni di prova non vanno contabilizzate
-        if (this.getAttribute(xmlRoot, "simulazione").toLowerCase() === "true") {
-            this.message("Trasmissione di simulazione, non importata: " + srcFileName);
-            continue;
-        }
-        var datiRT = this.child(xmlRoot, "DatiRT");
-        var trasmissione = this.child(xmlRoot, "Trasmissione");
-        var periodoInattivo = this.readPeriodoInattivo(xmlRoot);
-
-        // il periodo inattivo si registra solo se il file non contiene riepiloghi da importare
-        if (periodoInattivo && !this.hasRiepiloghi(xmlRoot)) {
-            var jsonDocInattivo = this.createJsonDocument_Init();
-            if (this.createJsonDocument_AddPeriodoInattivo(
-                jsonDocInattivo, periodoInattivo, srcFileName, trasmissione) > 0)
-                this.jsonDocArray.push(jsonDocInattivo);
-            continue;
-        }
-        if (!datiRT) {
-            if (this.child(xmlRoot, "DatiDA"))
-                this.message("Corrispettivi da distributore automatico non gestiti: " + srcFileName);
-            else
-                this.message("Struttura corrispettivi non riconosciuta: " + srcFileName);
-            continue;
-        }
-        //campo 3: <DataOraRilevazione> è figlio diretto della radice
-        var dataOraRilevazione = this.getXmlText(xmlRoot, "DataOraRilevazione");
-        var jsonDoc = this.createJsonDocument_Init();
-        var count = 0;
-        while (datiRT) {
-            count += this.createJsonDocument_AddTransactions(
-                jsonDoc, datiRT, srcFileName, trasmissione, dataOraRilevazione);
-            datiRT = datiRT.nextSiblingElement("DatiRT");
-        }
-        if (count > 0)
+        this.summary.beginFile();
+        var jsonDoc = this.createJsonDocument_File(inData[srcFileName], srcFileName);
+        if (jsonDoc)
             this.jsonDocArray.push(jsonDoc);
+        this.summary.endFile(srcFileName, jsonDoc !== null, this.banDocument);
     }
     return this.jsonDocArray;
+};
+
+/* Elabora un singolo file xml. Ritorna il documento json, oppure null se il file non produce registrazioni */
+CorrispettiviImport.prototype.createJsonDocument_File = function (xmlText, srcFileName) {
+    var xmlFile;
+    try {
+        xmlFile = Banana.Xml.parse(xmlText);
+    }
+    catch (e) {
+        this.message("XML non valido: " + srcFileName);
+        return null;
+    }
+    var xmlRoot = xmlFile ? xmlFile.firstChildElement() : null;
+    if (!xmlRoot) {
+        this.message("XML non valido: " + srcFileName);
+        return null;
+    }
+    //le trasmissioni di prova non vanno contabilizzate
+    if (this.getAttribute(xmlRoot, "simulazione").toLowerCase() === "true") {
+        this.message("Trasmissione di simulazione, non importata: " + srcFileName);
+        return null;
+    }
+    var datiRT = this.child(xmlRoot, "DatiRT");
+    var trasmissione = this.child(xmlRoot, "Trasmissione");
+    var periodoInattivo = this.readPeriodoInattivo(xmlRoot);
+
+    // il periodo inattivo si registra solo se il file non contiene riepiloghi da importare
+    if (periodoInattivo && !this.hasRiepiloghi(xmlRoot)) {
+        var jsonDocInattivo = this.createJsonDocument_Init();
+        if (this.createJsonDocument_AddPeriodoInattivo(
+            jsonDocInattivo, periodoInattivo, srcFileName, trasmissione) > 0)
+            return jsonDocInattivo;
+        return null;
+    }
+    if (!datiRT) {
+        if (this.child(xmlRoot, "DatiDA"))
+            this.message("Corrispettivi da distributore automatico non gestiti: " + srcFileName);
+        else
+            this.message("Struttura corrispettivi non riconosciuta: " + srcFileName);
+        return null;
+    }
+    //campo 3: <DataOraRilevazione> è figlio diretto della radice
+    var dataOraRilevazione = this.getXmlText(xmlRoot, "DataOraRilevazione");
+    var jsonDoc = this.createJsonDocument_Init();
+    var count = 0;
+    while (datiRT) {
+        count += this.createJsonDocument_AddTransactions(
+            jsonDoc, datiRT, srcFileName, trasmissione, dataOraRilevazione);
+        datiRT = datiRT.nextSiblingElement("DatiRT");
+    }
+    return count > 0 ? jsonDoc : null;
 };
 
 CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
@@ -330,8 +339,10 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
     // Evita documenti duplicati.
     var key = this.getReference(date, device, progressivo);
 
+    var closureLabel = "n. " + progressivo + (device ? " RT-" + device : "") +
+        " del " + this.settings.formatDate(date);
     if (this.existingDocs[key.toUpperCase()] || this.newDocs[key.toUpperCase()]) {
-        this.message("Corrispettivo già registrato: " + srcFileName);
+        this.summary.addDuplicate(closureLabel);
         return 0;
     }
 
@@ -488,6 +499,8 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
     }
 
     this.newDocs[key.toUpperCase()] = true;
+    if (count > 0)
+        this.summary.addImported(closureLabel);
     return count;
 };
 
@@ -534,8 +547,10 @@ CorrispettiviImport.prototype.createJsonDocument_AddPeriodoInattivo = function (
 
     // stesso riferimento delle altre chiusure, così loadExistingDocs riconosce la riga
     var key = this.getReference(periodo.al, device, progressivo);
+    var closureLabel = "n. " + progressivo + (device ? " RT-" + device : "") +
+        " del " + this.settings.formatDate(periodo.al) + " (periodo inattivo)";
     if (this.existingDocs[key.toUpperCase()] || this.newDocs[key.toUpperCase()]) {
-        this.message("Corrispettivo già registrato: " + srcFileName);
+        this.summary.addDuplicate(closureLabel);
         return 0;
     }
 
@@ -549,6 +564,8 @@ CorrispettiviImport.prototype.createJsonDocument_AddPeriodoInattivo = function (
         description, "", "", "0", "", "", key);
 
     this.newDocs[key.toUpperCase()] = true;
+    if (count > 0)
+        this.summary.addImported(closureLabel);
     return count;
 };
 
@@ -846,6 +863,8 @@ CorrispettiviImport.prototype.loadExistingDocs = function () {
 };
 
 CorrispettiviImport.prototype.message = function (msg) {
+    if (this.summary && this.summary.collect(msg))
+        return;
     if (this.banDocument && this.banDocument.addMessage)
         this.banDocument.addMessage(msg);
 };

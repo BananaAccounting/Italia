@@ -791,3 +791,114 @@ Settings.prototype.getVatAmountType = function (
 
     return null;
 };
+
+
+/*
+ * Riepilogo dell'importazione, mostrato prima del dialogo di conferma delle registrazioni.
+ * I messaggi emessi durante l'elaborazione di un file vengono raccolti: se il file
+ * produce registrazioni diventano avvisi nella finestra dei messaggi, altrimenti
+ * sono il motivo per cui il file non è stato importato.
+ */
+function ImportSummary(documentLabel, feminine) {
+    this.documentLabel = documentLabel;
+    // plural adjective ending agreeing with the label (fatture -> e, corrispettivi -> i)
+    this.ending = feminine ? "e" : "i";
+    this.imported = [];
+    this.duplicates = [];
+    this.discarded = [];
+    // null outside a file: messages go straight to the message window
+    this.fileMessages = null;
+    this.fileDuplicates = 0;
+}
+
+ImportSummary.prototype.addImported = function (label) {
+    this.imported.push(label);
+};
+
+ImportSummary.prototype.addDuplicate = function (label) {
+    this.duplicates.push(label);
+};
+
+ImportSummary.prototype.beginFile = function () {
+    this.fileMessages = [];
+    this.fileDuplicates = this.duplicates.length;
+};
+
+/* Ritorna true se il messaggio è stato raccolto per il file in elaborazione */
+ImportSummary.prototype.collect = function (msg) {
+    if (!this.fileMessages)
+        return false;
+    this.fileMessages.push(msg);
+    return true;
+};
+
+ImportSummary.prototype.hasFileMessages = function () {
+    return this.fileMessages !== null && this.fileMessages.length > 0;
+};
+
+ImportSummary.prototype.endFile = function (fileName, produced, banDocument) {
+    var messages = this.fileMessages || [];
+    this.fileMessages = null;
+
+    if (produced) {
+        for (var i = 0; i < messages.length; i++) {
+            if (banDocument && banDocument.addMessage)
+                banDocument.addMessage(messages[i]);
+        }
+        return;
+    }
+
+    // a file whose documents are all duplicates is already listed among the duplicates
+    var onlyDuplicates = this.duplicates.length > this.fileDuplicates && messages.length === 0;
+    if (onlyDuplicates)
+        return;
+
+    var reasons = [];
+    for (var j = 0; j < messages.length; j++) {
+        // the file name is already at the start of the line
+        reasons.push(messages[j].split(": " + fileName).join("").split(" (" + fileName + ")").join(""));
+    }
+    if (reasons.length === 0)
+        reasons.push("nessun dato da importare");
+    this.discarded.push(this.shortenPath(fileName) + ": " + reasons.join("; "));
+};
+
+/*
+ * Accorcia un percorso lungo mantenendo l'inizio e il nome del file:
+ * C:/Users/nome/.../fattura.xml
+ */
+ImportSummary.prototype.shortenPath = function (path, maxLength) {
+    path = String(path || "");
+    maxLength = maxLength || 60;
+    if (path.length <= maxLength)
+        return path;
+    var sepIndex = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    var baseName = sepIndex >= 0 ? path.substr(sepIndex) : path;
+    // the file name alone is already too long: keep its end
+    if (baseName.length + 3 >= maxLength)
+        return "..." + path.substr(path.length - maxLength + 3);
+    return path.substr(0, maxLength - baseName.length - 3) + "..." + baseName;
+};
+
+ImportSummary.prototype.getText = function () {
+    var text = this.documentLabel + " pront" + this.ending + " per l'importazione: " + this.imported.length;
+
+    if (this.duplicates.length > 0) {
+        text += "\n\n" + this.documentLabel + " non importat" + this.ending +
+            " perché già presenti nella contabilità: " + this.duplicates.length;
+        for (var i = 0; i < this.duplicates.length; i++)
+            text += "\n- " + this.duplicates[i];
+    }
+
+    if (this.discarded.length > 0) {
+        text += "\n\nFile non importati: " + this.discarded.length;
+        for (var j = 0; j < this.discarded.length; j++)
+            text += "\n- " + this.discarded[j];
+    }
+
+    return text;
+};
+
+ImportSummary.prototype.show = function () {
+    Banana.Ui.showText("Riepilogo importazione", this.getText());
+};
