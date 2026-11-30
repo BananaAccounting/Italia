@@ -14,7 +14,7 @@
 //
 // @id = ch.banana.it.import.efattura
 // @api = 1.0
-// @pubdate = 2026-11-25
+// @pubdate = 2026-11-30
 // @publisher = Banana.ch SA
 // @description = Importa fatture elettroniche
 // @task = import.file
@@ -392,13 +392,8 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
         }
         var bodyRowsStart = totTransactions;
 
-        var d = new Date();
-        var dataOggi = d.getFullYear() + ("0" + (d.getMonth() + 1)).slice(-2) + ("0" + d.getDate()).slice(-2);
-        //data della registrazione: di norma la data di importazione,
-        //su richiesta la data del documento
-        var dataRegistrazione = dataOggi;
-        if (this.param.dataRegistrazione === Settings.DATA_DOCUMENTO)
-            dataRegistrazione = dataFattura;
+        // Date and DateDocument both use the invoice date
+        var dataRegistrazione = dataFattura;
         //somma di imponibili e imposte dei riepiloghi, per il controllo di quadratura
         var totaleRiepiloghi = "0.00";
 

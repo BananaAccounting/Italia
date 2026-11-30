@@ -14,7 +14,7 @@
 //
 // @id = ch.banana.it.import.efattura.settings
 // @api = 1.0
-// @pubdate = 2026-11-25
+// @pubdate = 2026-11-30
 // @publisher = Banana.ch SA
 // @description = Impostazioni...
 // @description.it = Impostazioni...
@@ -73,9 +73,6 @@ Settings.DEFAULT_VALUES = {
     "contoOmaggi": '[OMAGGI]',
     "codiceIvaVentilazione": '[COD_IVA_VENTILAZIONE]'
 };
-/* valori del parametro dataRegistrazione */
-Settings.DATA_IMPORTAZIONE = "Data di importazione";
-Settings.DATA_DOCUMENTO = "Data del documento";
 
 
 /*
@@ -117,7 +114,6 @@ Settings.prototype.addParam = function (
     title,
     type,
     defaultValue,
-    items,
     parentObject,
     tooltip
 ) {
@@ -157,10 +153,6 @@ Settings.prototype.addParam = function (
         currentParam.defaultvalue = defaultValue;
     }
 
-    if (items) {
-        currentParam.items = items;
-    }
-
     currentParam.readValue = function () {
         param[name] = this.value;
     };
@@ -193,26 +185,6 @@ Settings.prototype.convertParam = function (param) {
     if (!param.gruppoFornitori)
         param.gruppoFornitori = accountingInfo.suppliersGroup || '';
 
-    // GENERALE
-
-    this.addGroup(
-        convertedParam, 'generale', 'Generale', false
-    );
-
-    this.addParam(
-        convertedParam, param,
-        'dataRegistrazione',
-        'Data di registrazione',
-        'combobox',
-        Settings.DATA_IMPORTAZIONE,
-        [Settings.DATA_IMPORTAZIONE, Settings.DATA_DOCUMENTO],
-        'generale',
-        'Data utilizzata nella colonna Data delle registrazioni delle fatture.\n'
-        + 'Data di importazione: giorno in cui si importa il file XML.\n'
-        + 'Data del documento: data della fattura.\n'
-        + 'I corrispettivi sono sempre registrati con la data della rilevazione.'
-    );
-
     // FATTURE ELETTRONICHE - impostazioni principali
 
     this.addGroup(
@@ -231,7 +203,6 @@ Settings.prototype.convertParam = function (param) {
         'Crea clienti e fornitori mancanti',
         'bool',
         true,
-        null,
         'clientiFornitori',
         'Crea automaticamente i conti clienti e fornitori '
         + 'che non sono ancora presenti nel piano dei conti.\n'
@@ -245,7 +216,6 @@ Settings.prototype.convertParam = function (param) {
         'Numerazione iniziale clienti',
         'number',
         '10000',
-        null,
         'clientiFornitori',
         'Numero del primo conto cliente, usato solo quando '
         + 'non esiste ancora nessun cliente.\n'
@@ -258,7 +228,6 @@ Settings.prototype.convertParam = function (param) {
         'Numerazione iniziale fornitori',
         'number',
         '20000',
-        null,
         'clientiFornitori',
         'Numero del primo conto fornitore, usato solo quando '
         + 'non esiste ancora nessun fornitore.\n'
@@ -271,7 +240,6 @@ Settings.prototype.convertParam = function (param) {
         'Gruppo clienti',
         'string',
         accountingInfo.customersGroup || '',
-        null,
         'clientiFornitori',
         'Gruppo in cui inserire i nuovi conti clienti '
         + 'quando non ne esiste ancora nessuno.\n'
@@ -286,7 +254,6 @@ Settings.prototype.convertParam = function (param) {
         'Gruppo fornitori',
         'string',
         accountingInfo.suppliersGroup || '',
-        null,
         'clientiFornitori',
         'Gruppo in cui inserire i nuovi conti fornitori '
         + 'quando non ne esiste ancora nessuno.\n'
@@ -301,7 +268,6 @@ Settings.prototype.convertParam = function (param) {
         'Contropartita acquisti',
         'string',
         Settings.DEFAULT_VALUES.contoContropartitaAcquisti,
-        null,
         'fatture',
         'Conto di costo utilizzato come contropartita '
         + 'per le fatture di acquisto, se l\'associazione '
@@ -314,7 +280,6 @@ Settings.prototype.convertParam = function (param) {
         'Contropartita vendite',
         'string',
         Settings.DEFAULT_VALUES.contoContropartitaVendite,
-        null,
         'fatture',
         'Conto di ricavo utilizzato come contropartita '
         + 'per le fatture di vendita, se l\'associazione '
@@ -327,7 +292,6 @@ Settings.prototype.convertParam = function (param) {
         'Associazione codici IVA',
         'multilinestring',
         '',
-        null,
         'fatture',
         'Associa le aliquote e le nature IVA delle fatture elettroniche '
         + 'ai codici IVA di Banana. Un conto specifico è facoltativo;\n'
@@ -354,7 +318,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto ritenute d\'acconto',
         'string',
         Settings.DEFAULT_VALUES.contoRitenuta,
-        null,
         'avanzateFatture',
         'Conto utilizzato per contabilizzare '
         + 'le ritenute d\'acconto presenti nelle fatture.'
@@ -366,7 +329,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto imposta di bollo',
         'string',
         Settings.DEFAULT_VALUES.contoBollo,
-        null,
         'avanzateFatture',
         'Conto utilizzato per gli importi relativi '
         + 'all\'imposta di bollo indicata nelle fatture.'
@@ -378,7 +340,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto cassa previdenziale',
         'string',
         Settings.DEFAULT_VALUES.contoCassaPrevidenziale,
-        null,
         'avanzateFatture',
         'Conto utilizzato per i contributi '
         + 'della cassa previdenziale presenti nelle fatture.'
@@ -390,7 +351,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto differenze e arrotondamenti',
         'string',
         Settings.DEFAULT_VALUES.contoArrotondamento,
-        null,
         'avanzateFatture',
         'Conto utilizzato per contabilizzare eventuali '
         + 'differenze e arrotondamenti.'
@@ -408,7 +368,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto contanti',
         'string',
         Settings.DEFAULT_VALUES.contoContanti,
-        null,
         'corrispettivi',
         'Conto utilizzato per gli incassi in contanti.'
     );
@@ -419,7 +378,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto pagamenti elettronici',
         'string',
         Settings.DEFAULT_VALUES.contoPagamentiElettronici,
-        null,
         'corrispettivi',
         'Conto utilizzato per gli incassi tramite '
         + 'carte di pagamento e altri strumenti elettronici.'
@@ -431,7 +389,6 @@ Settings.prototype.convertParam = function (param) {
         'Contropartita vendite',
         'string',
         Settings.DEFAULT_VALUES.contoContropartita,
-        null,
         'corrispettivi',
         'Conto di ricavo utilizzato come contropartita '
         + 'per la registrazione dei corrispettivi, se l\'associazione '
@@ -445,7 +402,6 @@ Settings.prototype.convertParam = function (param) {
         'Associazione codici IVA',
         'multilinestring',
         '',
-        null,
         'corrispettivi',
         'Associa le aliquote e le nature IVA dei corrispettivi '
         + 'ai codici IVA di Banana. Un conto ricavi specifico è facoltativo;\n'
@@ -469,7 +425,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto ticket e buoni pasto',
         'string',
         Settings.DEFAULT_VALUES.contoTicket,
-        null,
         'avanzateCorrispettivi',
         'Conto utilizzato per i corrispettivi pagati '
         + 'con ticket e buoni fatturati a terzi.'
@@ -481,7 +436,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto corrispettivi non riscossi',
         'string',
         Settings.DEFAULT_VALUES.contoNonRiscosso,
-        null,
         'avanzateCorrispettivi',
         'Conto utilizzato per la differenza tra ricavi e incassi '
         + 'dovuta ai corrispettivi non riscossi\n'
@@ -495,7 +449,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto acconti e beni in sospeso',
         'string',
         Settings.DEFAULT_VALUES.contoBeniInSospeso,
-        null,
         'avanzateCorrispettivi',
         'Conto utilizzato per la differenza tra ricavi e incassi '
         + 'dovuta ai beni in sospeso (BeniInSospeso),\n'
@@ -509,7 +462,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto sconti concessi',
         'string',
         Settings.DEFAULT_VALUES.contoSconti,
-        null,
         'avanzateCorrispettivi',
         'Conto utilizzato per lo sconto applicato '
         + 'al pagamento (ScontoApagare).'
@@ -521,7 +473,6 @@ Settings.prototype.convertParam = function (param) {
         'Conto omaggi',
         'string',
         Settings.DEFAULT_VALUES.contoOmaggi,
-        null,
         'avanzateCorrispettivi',
         'Conto utilizzato per la differenza tra ricavi e incassi '
         + 'dovuta agli omaggi (NonRiscossoOmaggio),\n'
@@ -534,7 +485,6 @@ Settings.prototype.convertParam = function (param) {
         'Codice IVA per ventilazione',
         'string',
         Settings.DEFAULT_VALUES.codiceIvaVentilazione,
-        null,
         'avanzateCorrispettivi',
         'Codice IVA utilizzato per i corrispettivi '
         + 'soggetti a ventilazione IVA (importo al lordo).'
@@ -583,9 +533,6 @@ Settings.prototype.initParam = function () {
     /* codici IVA e contropartite per aliquota/natura */
     param.tabellaCodiciIvaFatture = '';
     param.tabellaCodiciIvaCorrispettivi = '';
-
-    /* generale */
-    param.dataRegistrazione = Settings.DATA_IMPORTAZIONE;
 
     /* fatture elettroniche */
     param.contoContropartitaAcquisti = Settings.DEFAULT_VALUES.contoContropartitaAcquisti;
@@ -755,9 +702,6 @@ Settings.prototype.verifyParam = function (param) {
         if (param[name] === undefined || param[name] === null)
             param[name] = defaults[name];
     }
-
-    if (param.dataRegistrazione !== Settings.DATA_DOCUMENTO)
-        param.dataRegistrazione = Settings.DATA_IMPORTAZIONE;
 
     param.creaContiMancanti = param.creaContiMancanti ? true : false;
 
