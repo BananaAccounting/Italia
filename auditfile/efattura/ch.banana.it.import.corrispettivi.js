@@ -14,7 +14,7 @@
 //
 // @id = ch.banana.it.import.corrispettivi
 // @api = 1.0
-// @pubdate = 2026-11-25
+// @pubdate = 2026-11-30
 // @publisher = Banana.ch SA
 // @description = Importa corrispettivi telematici
 // @task = import.file
@@ -147,7 +147,7 @@ function CorrispettiviImport(banDocument) {
     this.newDocs = {};
     //codici IVA e contropartite per aliquota, dalle impostazioni
     this.vatTable = {};
-    //prefisso usato nelle descrizioni, serve anche a riconoscere i doc già importati
+    //prefisso usato nelle descrizioni
     this.descriptionPrefix = "Corrispettivi telematici";
     this.initParam();
     this.settings = new Settings(this.banDocument);
@@ -155,9 +155,10 @@ function CorrispettiviImport(banDocument) {
 
 /* Aggiunge una registrazione.
    account = conto in dare, counterpart = conto in avere.
-   vatAmountType: "1" importo al netto dell'IVA, "0" al lordo. */
+   vatAmountType: "1" importo al netto dell'IVA, "0" al lordo.
+   externalReference: riferimento per il controllo dei duplicati. */
 CorrispettiviImport.prototype.addTransaction = function (
-    jsonDoc, srcFileName, date, doc, description, account, counterpart, amount, vatCode, vatAmountType
+    jsonDoc, srcFileName, date, doc, description, account, counterpart, amount, vatCode, vatAmountType, externalReference
 ) {
     // gli importi zero sono filtrati dai chiamanti; la riga del periodo inattivo ha importo zero
     amount = Banana.SDecimal.round(amount, { 'decimals': 2 });
@@ -178,6 +179,7 @@ CorrispettiviImport.prototype.addTransaction = function (
     row.fields = {};
     row.fields["Date"] = date;
     row.fields["DateDocument"] = date;
+    row.fields["ExternalReference"] = externalReference;
     row.fields["Doc"] = String(doc);
     row.fields["Description"] = description;
 
@@ -326,11 +328,9 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
     }
 
     // Evita documenti duplicati.
-    var key = date + "|" + progressivo + "|" + device;
+    var key = this.getReference(date, device, progressivo);
 
-    if (this.existingDocs[key] ||
-        this.existingDocs[date + "|" + progressivo + "|"] ||
-        this.newDocs[key]) {
+    if (this.existingDocs[key.toUpperCase()] || this.newDocs[key.toUpperCase()]) {
         this.message("Corrispettivo già registrato: " + srcFileName);
         return 0;
     }
@@ -462,7 +462,7 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
             jsonDoc, srcFileName, date, progressivo,
             description + " - " + incassi[k].titolo,
             incassi[k].conto, "",
-            incassi[k].importo, "", ""
+            incassi[k].importo, "", "", key
         );
     }
 
@@ -472,7 +472,7 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
             jsonDoc, srcFileName, date, progressivo,
             description + " - " + categoriaDifferenza.titolo,
             categoriaDifferenza.conto, "",
-            differenza, "", ""
+            differenza, "", "", key
         );
     }
 
@@ -483,11 +483,11 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
             jsonDoc, srcFileName, date, progressivo,
             description + " - " + item.info,
             "", item.account,
-            item.amount, item.vatCode, item.vatAmountType
+            item.amount, item.vatCode, item.vatAmountType, key
         );
     }
 
-    this.newDocs[key] = true;
+    this.newDocs[key.toUpperCase()] = true;
     return count;
 };
 
@@ -532,11 +532,9 @@ CorrispettiviImport.prototype.createJsonDocument_AddPeriodoInattivo = function (
         return 0;
     }
 
-    // stessa chiave delle altre chiusure, così loadExistingDocs riconosce la riga
-    var key = periodo.al + "|" + progressivo + "|" + device;
-    if (this.existingDocs[key] ||
-        this.existingDocs[periodo.al + "|" + progressivo + "|"] ||
-        this.newDocs[key]) {
+    // stesso riferimento delle altre chiusure, così loadExistingDocs riconosce la riga
+    var key = this.getReference(periodo.al, device, progressivo);
+    if (this.existingDocs[key.toUpperCase()] || this.newDocs[key.toUpperCase()]) {
         this.message("Corrispettivo già registrato: " + srcFileName);
         return 0;
     }
@@ -548,9 +546,9 @@ CorrispettiviImport.prototype.createJsonDocument_AddPeriodoInattivo = function (
 
     var count = this.addTransaction(
         jsonDoc, srcFileName, periodo.al, progressivo,
-        description, "", "", "0", "", "");
+        description, "", "", "0", "", "", key);
 
-    this.newDocs[key] = true;
+    this.newDocs[key.toUpperCase()] = true;
     return count;
 };
 
@@ -823,7 +821,16 @@ CorrispettiviImport.prototype.load = function () {
     this.loadExistingDocs();
 }
 
-/* Come eFattura, carica il documento contabile per evitare doppi import. */
+/*
+ * Riferimento della chiusura per il controllo dei duplicati, salvato nella colonna ExternalReference:
+ * CORXML:anno:RT-dispositivo:progressivo
+ */
+CorrispettiviImport.prototype.getReference = function (date, device, progressivo) {
+    return "CORXML:" + String(date).substr(0, 4) + ":" +
+        (device ? "RT-" + device : "") + ":" + progressivo;
+};
+
+/* Come eFattura, carica i riferimenti già importati (colonna ExternalReference) per evitare doppi import. */
 CorrispettiviImport.prototype.loadExistingDocs = function () {
     this.existingDocs = {};
     if (!this.banDocument)
@@ -832,15 +839,9 @@ CorrispettiviImport.prototype.loadExistingDocs = function () {
     if (!tableTransactions)
         return;
     for (var i = 0; i < tableTransactions.rowCount; i++) {
-        var row = tableTransactions.row(i);
-        var description = String(row.value("Description") || "");
-        if (description.indexOf(this.descriptionPrefix) !== 0)
-            continue;
-        var doc = String(row.value("Doc") || "");
-        var date = String(row.value("DateDocument") || row.value("Date") || "").replace(/-/g, "");
-        var match = / RT-([^ ]+)/.exec(description);
-        if (doc && date)
-            this.existingDocs[date + "|" + doc + "|" + (match ? match[1] : "")] = true;
+        var reference = String(tableTransactions.row(i).value("ExternalReference") || "");
+        if (reference.indexOf("CORXML:") === 0)
+            this.existingDocs[reference.toUpperCase()] = true;
     }
 };
 

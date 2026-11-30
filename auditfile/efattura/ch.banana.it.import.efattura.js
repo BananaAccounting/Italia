@@ -91,8 +91,8 @@ function EFatturaImport(banDocument) {
     this.customerIdCounter = 10000;
     //numerazione iniziale conti fornitori
     this.supplierIdCounter = 20000;
-    // elenco numeri fatture già registrate per controllare i duplicati
-    this.docInvoices = [];
+    // ExternalReference of invoices already in the Transactions table (upper case)
+    this.existingInvoices = {};
     // fatture aggiunte da questa importazione: chiave -> nome del file di origine
     this.newInvoices = {};
     //codici IVA e contropartite per aliquota, dalle impostazioni
@@ -353,6 +353,7 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
     var contoContropartita = this.getContropartita(isCustomer);
     var invoiceNode = xmlRoot.firstChildElement('FatturaElettronicaBody');
     var totTransactions = 0;
+    var issuerId = this.getIssuerId(xmlRoot);
     while (invoiceNode) {
         var datiGeneraliDocumento = invoiceNode.firstChildElement('DatiGenerali').firstChildElement('DatiGeneraliDocumento');
         if (!datiGeneraliDocumento) {
@@ -377,12 +378,12 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
         var noFattura = datiGeneraliDocumento.firstChildElement('Numero').text;
 
         // controlla se la fattura è già stata importata
-        var key = noFattura + "_" + dataFattura;
+        var key = this.getInvoiceReference(dataFattura, noFattura, issuerId);
         var duplicateMsg = "";
-        if (this.docInvoices.indexOf(key) >= 0)
+        if (this.existingInvoices[key.toUpperCase()])
             duplicateMsg = "è già registrata nella contabilità";
-        else if (this.newInvoices[key])
-            duplicateMsg = "è già presente nel file " + this.newInvoices[key];
+        else if (this.newInvoices[key.toUpperCase()])
+            duplicateMsg = "è già presente nel file " + this.newInvoices[key.toUpperCase()];
         if (duplicateMsg) {
             this.message("Fattura " + noFattura + " del " + this.settings.formatDate(dataFattura) +
                 " non importata: " + duplicateMsg + " (" + srcFileName + ").");
@@ -404,6 +405,7 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
         row.fields = {};
         row.fields["Date"] = dataRegistrazione;
         row.fields["DateDocument"] = dataFattura;
+        row.fields["ExternalReference"] = key;
         row.fields["Doc"] = noFattura;
         row.fields["DocInvoice"] = noFattura;
         row.fields["Description"] = description;
@@ -457,6 +459,7 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
             row.fields = {};
             row.fields["Date"] = dataRegistrazione;
             row.fields["DateDocument"] = dataFattura;
+            row.fields["ExternalReference"] = key;
             row.fields["Doc"] = noFattura;
             row.fields["DocInvoice"] = noFattura;
             row.fields["Description"] = description;
@@ -582,6 +585,7 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
                         "srcFileName": srcFileName,
                         "date": dataRegistrazione,
                         "dateDocument": dataFattura,
+                        "externalReference": key,
                         "doc": noFattura,
                         "description": description + " - " + caso.label
                     }, caso.account, importoDifferenza, isDebit, divisa);
@@ -597,7 +601,7 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
 
         // registra solo le fatture che hanno prodotto righe, così una fattura scartata non risulta importata
         if (totTransactions > bodyRowsStart)
-            this.newInvoices[key] = srcFileName;
+            this.newInvoices[key.toUpperCase()] = srcFileName;
 
         invoiceNode = invoiceNode.nextSiblingElement('FatturaElettronicaBody');
     }
@@ -918,6 +922,7 @@ EFatturaImport.prototype.addDifferenceRow = function (jsonDoc, rowData, conto, a
     row.fields = {};
     row.fields["Date"] = rowData.date;
     row.fields["DateDocument"] = rowData.dateDocument;
+    row.fields["ExternalReference"] = rowData.externalReference;
     row.fields["Doc"] = rowData.doc;
     row.fields["DocInvoice"] = rowData.doc;
     row.fields["Description"] = rowData.description;
@@ -1043,9 +1048,42 @@ EFatturaImport.prototype.loadAccounts = function () {
 }
 
 /*
- * Ritorna i numeri fattura salvati nella tabella registrazione, per evitare di importare in doppio le fatture
+ * Riferimento della fattura per il controllo dei duplicati, salvato nella colonna ExternalReference:
+ * FATXML:anno:numero:identificativo del cedente/prestatore
+*/
+EFatturaImport.prototype.getInvoiceReference = function (dataFattura, noFattura, issuerId) {
+    return "FATXML:" + String(dataFattura).substr(0, 4) + ":" + noFattura + ":" + issuerId;
+}
+
+/*
+ * Identificativo del cedente/prestatore: IdFiscaleIVA (obbligatorio nel tracciato),
+ * in mancanza il codice fiscale
+*/
+EFatturaImport.prototype.getIssuerId = function (xmlRoot) {
+    var header = xmlRoot.firstChildElement('FatturaElettronicaHeader');
+    var cedente = header ? header.firstChildElement('CedentePrestatore') : null;
+    var anagrafici = cedente ? cedente.firstChildElement('DatiAnagrafici') : null;
+    if (!anagrafici)
+        return "";
+    var idFiscale = anagrafici.firstChildElement('IdFiscaleIVA');
+    if (idFiscale) {
+        var idPaese = idFiscale.firstChildElement('IdPaese');
+        var idCodice = idFiscale.firstChildElement('IdCodice');
+        if (idCodice && idCodice.text.trim())
+            return ((idPaese ? idPaese.text.trim() : "") + idCodice.text.trim()).toUpperCase();
+    }
+    var codiceFiscale = anagrafici.firstChildElement('CodiceFiscale');
+    if (codiceFiscale && codiceFiscale.text.trim())
+        return codiceFiscale.text.trim().toUpperCase();
+    return "";
+}
+
+/*
+ * Carica i riferimenti delle fatture già importate (colonna ExternalReference),
+ * per evitare di importare in doppio le fatture
 */
 EFatturaImport.prototype.loadExistingInvoices = function () {
+    this.existingInvoices = {};
     if (!this.banDocument)
         return;
 
@@ -1053,17 +1091,10 @@ EFatturaImport.prototype.loadExistingInvoices = function () {
     if (!tableTransactions)
         return;
 
-    this.docInvoices = [];
-    for (i = 0; i < tableTransactions.rowCount; i++) {
-        var tRow = tableTransactions.row(i);
-        var docInvoice = tRow.value('DocInvoice');
-        var date = tRow.value('DateDocument');
-        if (!docInvoice || !date)
-            continue;
-        date = date.replace(new RegExp('-', 'g'), '');
-        var key = docInvoice + "_" + date;
-        if (this.docInvoices.indexOf(key) <= 0)
-            this.docInvoices.push(key);
+    for (var i = 0; i < tableTransactions.rowCount; i++) {
+        var reference = String(tableTransactions.row(i).value('ExternalReference') || "");
+        if (reference.indexOf("FATXML:") === 0)
+            this.existingInvoices[reference.toUpperCase()] = true;
     }
 }
 
