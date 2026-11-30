@@ -341,10 +341,8 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
 
     var closureLabel = "n. " + progressivo + (device ? " RT-" + device : "") +
         " del " + this.settings.formatDate(date);
-    if (this.existingDocs[key.toUpperCase()] || this.newDocs[key.toUpperCase()]) {
-        this.summary.addDuplicate(closureLabel);
+    if (this.isDuplicate(key, closureLabel))
         return 0;
-    }
 
     var contoContropartita = this.param.contoContropartita || "[CA]";
 
@@ -498,7 +496,7 @@ CorrispettiviImport.prototype.createJsonDocument_AddTransactions = function (
         );
     }
 
-    this.newDocs[key.toUpperCase()] = true;
+    this.newDocs[key.toUpperCase()] = srcFileName;
     if (count > 0)
         this.summary.addImported(closureLabel);
     return count;
@@ -549,10 +547,8 @@ CorrispettiviImport.prototype.createJsonDocument_AddPeriodoInattivo = function (
     var key = this.getReference(periodo.al, device, progressivo);
     var closureLabel = "n. " + progressivo + (device ? " RT-" + device : "") +
         " del " + this.settings.formatDate(periodo.al) + " (periodo inattivo)";
-    if (this.existingDocs[key.toUpperCase()] || this.newDocs[key.toUpperCase()]) {
-        this.summary.addDuplicate(closureLabel);
+    if (this.isDuplicate(key, closureLabel))
         return 0;
-    }
 
     var description = this.descriptionPrefix + " n. " + progressivo +
         (device ? " RT-" + device : "") + " - Periodo inattivo" +
@@ -563,7 +559,7 @@ CorrispettiviImport.prototype.createJsonDocument_AddPeriodoInattivo = function (
         jsonDoc, srcFileName, periodo.al, progressivo,
         description, "", "", "0", "", "", key);
 
-    this.newDocs[key.toUpperCase()] = true;
+    this.newDocs[key.toUpperCase()] = srcFileName;
     if (count > 0)
         this.summary.addImported(closureLabel);
     return count;
@@ -845,6 +841,24 @@ CorrispettiviImport.prototype.load = function () {
 CorrispettiviImport.prototype.getReference = function (date, device, progressivo) {
     return "CORXML:" + String(date).substr(0, 4) + ":" +
         (device ? "RT-" + device : "") + ":" + progressivo;
+};
+
+/*
+ * Vero se la chiusura è già nella contabilità o in un file della stessa importazione;
+ * in questo caso la aggiunge ai duplicati del riepilogo
+ */
+CorrispettiviImport.prototype.isDuplicate = function (key, label) {
+    var upperKey = key.toUpperCase();
+    if (this.existingDocs[upperKey]) {
+        this.summary.addDuplicate(label);
+        return true;
+    }
+    if (this.newDocs[upperKey]) {
+        this.summary.addDuplicate(label + " (è già presente nel file " +
+            this.summary.shortenPath(this.newDocs[upperKey]) + ")");
+        return true;
+    }
+    return false;
 };
 
 /* Come eFattura, carica i riferimenti già importati (colonna ExternalReference) per evitare doppi import. */

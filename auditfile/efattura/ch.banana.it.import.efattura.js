@@ -182,7 +182,7 @@ EFatturaImport.prototype.createJsonDocument_AddAccount = function (jsonDoc, xmlR
     if (accountId.length <= 0) {
         if (!this.param.creaContiMancanti) {
             this.message("Il " + (isCustomer ? "cliente" : "fornitore") +
-                " del file " + srcFileName + " non è presente nella tabella Conti e " +
+                " non è presente nella tabella Conti e " +
                 "la creazione automatica dei conti è disattivata nelle impostazioni: " +
                 "documento non importato.");
             return "";
@@ -255,7 +255,7 @@ EFatturaImport.prototype.createJsonDocument_AddAccount = function (jsonDoc, xmlR
         if (indirizzo.length > 0 && numerocivico.length > 0)
             indirizzo = indirizzo + " " + numerocivico;
         else if (indirizzo.length <= 0 && numerocivico.length > 0)
-            indirizzo = numerocivicico;
+            indirizzo = numerocivico;
         if (operationName == "add" || this.accounts[accountId].Street != indirizzo) {
             row.fields["Street"] = indirizzo;
             if (operationName.length <= 0)
@@ -435,6 +435,10 @@ EFatturaImport.prototype.createJsonDocument_AddTransactions = function (jsonDoc,
         var totalAmount = '';
         if (datiGeneraliDocumento.firstChildElement('ImportoTotaleDocumento'))
             totalAmount = datiGeneraliDocumento.firstChildElement('ImportoTotaleDocumento').text.trim();
+        if (totalAmount.length <= 0)
+            this.message("Fattura " + noFattura + " del " + this.settings.formatDate(dataFattura) +
+                " (" + srcFileName + "): manca ImportoTotaleDocumento, la riga del " +
+                (isCustomer ? "cliente" : "fornitore") + " è senza importo. Completare la registrazione a mano.");
         var signTotalAmount = Banana.SDecimal.sign(totalAmount);
         if (this.accountingInfo.isDoubleEntry) {
             if (signTotalAmount >= 0) {
