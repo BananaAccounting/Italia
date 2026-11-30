@@ -794,7 +794,7 @@ Settings.prototype.getVatAmountType = function (
 
 
 /*
- * Riepilogo dell'importazione, mostrato prima del dialogo di conferma delle registrazioni.
+ * Riepilogo dell'importazione, aggiunto come ultimo messaggio nella finestra dei messaggi.
  * I messaggi emessi durante l'elaborazione di un file vengono raccolti: se il file
  * produce registrazioni diventano avvisi nella finestra dei messaggi, altrimenti
  * sono il motivo per cui il file non è stato importato.
@@ -806,8 +806,6 @@ function ImportSummary(documentLabel, feminine) {
     this.imported = [];
     this.duplicates = [];
     this.discarded = [];
-    // messages not tied to a file (e.g. unsupported accounting type)
-    this.generalMessages = [];
     // null outside a file: messages go straight to the message window
     this.fileMessages = null;
     this.fileDuplicates = 0;
@@ -828,11 +826,8 @@ ImportSummary.prototype.beginFile = function () {
 
 /* Ritorna true se il messaggio è stato raccolto per il file in elaborazione */
 ImportSummary.prototype.collect = function (msg) {
-    if (!this.fileMessages) {
-        // also shown in the message window
-        this.generalMessages.push(msg);
+    if (!this.fileMessages)
         return false;
-    }
     this.fileMessages.push(msg);
     return true;
 };
@@ -887,8 +882,6 @@ ImportSummary.prototype.shortenPath = function (path, maxLength) {
 
 ImportSummary.prototype.getText = function () {
     var text = this.documentLabel + " pront" + this.ending + " per l'importazione: " + this.imported.length;
-    for (var g = 0; g < this.generalMessages.length; g++)
-        text += "\n" + this.generalMessages[g];
 
     if (this.duplicates.length > 0) {
         text += "\n\n" + this.documentLabel + " non importat" + this.ending +
@@ -906,6 +899,12 @@ ImportSummary.prototype.getText = function () {
     return text;
 };
 
-ImportSummary.prototype.show = function () {
-    Banana.Ui.showText("Riepilogo importazione", this.getText());
+/* helpId: id della pagina di aiuto collegata al messaggio */
+ImportSummary.prototype.show = function (banDocument, helpId) {
+    if (!banDocument || !banDocument.addMessage)
+        return;
+    if (helpId)
+        banDocument.addMessage(this.getText(), helpId);
+    else
+        banDocument.addMessage(this.getText());
 };

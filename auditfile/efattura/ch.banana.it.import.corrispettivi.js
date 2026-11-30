@@ -116,8 +116,8 @@ function exec(inData) {
 
     var jsonData = corrispettiviImport.createJsonDocument(xmlData);
 
-    // summary before the DocumentChange dialog; nothing to confirm if no rows
-    corrispettiviImport.summary.show();
+    // single summary message at the end; nothing to confirm if no rows
+    corrispettiviImport.summary.show(corrispettiviImport.banDocument, corrispettiviImport.HELP_ID);
     if (!jsonData || jsonData.length <= 0)
         return "@Cancel";
 
@@ -152,6 +152,8 @@ function CorrispettiviImport(banDocument) {
     this.initParam();
     this.settings = new Settings(this.banDocument);
     this.summary = new ImportSummary("Corrispettivi");
+    // message id of the final summary, linked to the help page like ID_ERR_*
+    this.HELP_ID = "ID_MSG_IMPORT_SUMMARY";
 }
 
 /* Aggiunge una registrazione.

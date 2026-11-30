@@ -58,8 +58,8 @@ function exec(inData) {
 
     var jsonData = eFatturaImport.createJsonDocument(xmlData);
 
-    // summary before the DocumentChange dialog; nothing to confirm if no rows
-    eFatturaImport.summary.show();
+    // single summary message at the end; nothing to confirm if no rows
+    eFatturaImport.summary.show(eFatturaImport.banDocument, eFatturaImport.HELP_ID);
     if (!jsonData || jsonData.length <= 0)
         return "@Cancel";
 
@@ -106,6 +106,8 @@ function EFatturaImport(banDocument) {
     this.initParam();
     this.settings = new Settings(this.banDocument);
     this.summary = new ImportSummary("Fatture elettroniche", true);
+    // message id of the final summary, linked to the help page like ID_ERR_*
+    this.HELP_ID = "ID_MSG_IMPORT_SUMMARY";
 }
 
 /*Il metodo createJsonDocument() riprende i dati dal file xml della fattura elettronica
